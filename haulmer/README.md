@@ -110,6 +110,9 @@ Resumen para habilitar un repo:
 1. Secreto del repo `OCR_LLM_API_KEY` (mismo nombre en todos los repos; cada repo pone su propia key).
 2. Opcional, variables del repo si no usa Anthropic: `OCR_LLM_URL`, `OCR_LLM_MODEL`, `OCR_LLM_PROTOCOL`, `OCR_LLM_AUTH_HEADER`.
 3. En `.github/workflows/quality-gates.yml`: `ai_review: true` y `permissions: pull-requests: write` en el job.
+4. Opcional, para pedir una revisión de seguridad con un comentario `@review` en el PR: copiar
+   `.github/workflows/ai-review-command.yml` de `haulmer/cloud-github-actions-templates` a la rama por defecto del repo.
+   Es informativa y no cambia el check del PR.
 
 ---
 
