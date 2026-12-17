@@ -1,0 +1,73 @@
+# Opens a PR that merges alibaba/open-code-review main into this fork, so Haulmer-specific
+# files under haulmer/ stay on top of upstream. No external actions: only git and gh.
+#
+# Requires the UPSTREAM_SYNC_TOKEN secret (fine-grained PAT or GitHub App token with
+# contents, pull-requests and workflows write on this repo). GITHUB_TOKEN cannot push
+# upstream changes under .github/workflows.
+name: Haulmer upstream sync
+
+on:
+  schedule:
+    - cron: "0 12 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: haulmer-upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'haulmer/open-code-review'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Merge upstream main into a sync branch and open a PR
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN}" ]; then
+            echo "::error::UPSTREAM_SYNC_TOKEN is not set"
+            exit 1
+          fi
+
+          git clone --quiet --no-tags "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" fork
+          cd fork
+          git config user.name "haulmer-upstream-sync"
+          git config user.email "haulmer-upstream-sync@users.noreply.github.com"
+          git remote add upstream https://github.com/alibaba/open-code-review.git
+          git fetch --quiet --no-tags upstream main
+
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "Fork already contains upstream/main ($(git rev-parse --short upstream/main))."
+            exit 0
+          fi
+
+          upstream_sha="$(git rev-parse --short upstream/main)"
+          branch="sync/upstream-${upstream_sha}"
+          if gh pr list --repo "${REPO}" --head "${branch}" --state open --json number --jq 'length' | grep -qv '^0$'; then
+            echo "A sync PR for ${upstream_sha} is already open."
+            exit 0
+          fi
+
+          git checkout --quiet -b "${branch}"
+          if ! git merge --no-edit --no-ff upstream/main; then
+            echo "::error::Merge conflict with upstream/main ${upstream_sha}; resolve it manually."
+            git merge --abort
+            exit 1
+          fi
+          git push --quiet --force origin "${branch}"
+
+          {
+            echo "Merges [alibaba/open-code-review@${upstream_sha}](https://github.com/alibaba/open-code-review/commit/$(git rev-parse upstream/main)) into the fork."
+            echo
+            echo "Before merging:"
+            echo "- Read the upstream changelog for action.yml and plugin changes."
+            echo "- If a new release is adopted, bump OCR_VERSION in haulmer/dev/ocr-setup.sh and create the matching haulmer-vX.Y.Z tag (see haulmer/README.md)."
+          } > body.md
+          gh pr create --repo "${REPO}" --base main --head "${branch}" \
+            --title "chore: sync upstream ${upstream_sha}" --body-file body.md
